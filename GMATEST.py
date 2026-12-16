@@ -1232,38 +1232,24 @@ try:
             st.session_state.active_conversation_id = conv_id
             st.session_state.messages = []
             st.session_state.history_loaded = False
-            st.session_state.voice_open = False
-            st.session_state.last_map = None
-            st.session_state.last_route = None
+       st.sidebar.divider()
 
-            st.rerun()
+try:
+    sb.auth.sign_out()
 
-except Exception as e:
-    st.sidebar.error(f"会話一覧エラー: {e}")
+finally:
+    clear_auth_cookies()
 
+    st.session_state.user = None
+    st.session_state.messages = []
+    st.session_state.active_conversation_id = None
+    st.session_state.history_loaded = False
+    st.session_state.settings_loaded = False
+    st.session_state.settings_open = False
 
-st.sidebar.divider()
+    st.session_state.pop("sb", None)
 
-
-
-    try:
-        sb.auth.sign_out()
-
-    finally:
-
-        clear_auth_cookies()
-
-        st.session_state.user = None
-        st.session_state.messages = []
-        st.session_state.active_conversation_id = None
-        st.session_state.history_loaded = False
-        st.session_state.settings_loaded = False
-        st.session_state.settings_open = False
-
-        st.session_state.pop("sb", None)
-
-        st.rerun()
-
+    st.rerun()
 
 # ==================================================
 # 設定画面を表示
