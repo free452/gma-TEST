@@ -1067,26 +1067,28 @@ def send_message(prompt):
             "詳しい": "回答は詳しく、理由や具体例も含めて説明してください。"
         }
         prompt_settings = (
-            language_instruction
+                      language_instruction
             + "\n"
             + style_instructions[settings["response_style"]]
         )
-　　　　
-　　　　with st.spinner("GMAが考え中..."):
-    client = genai.Client(
-        api_key=st.secrets["GEMINI_API_KEY"]
-    )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=(
-            SYSTEM_PROMPT
-            + "\n\n"
-            + prompt_settings
-            + "\n\n"
-            + history
-        )
-    )
+        with st.spinner("GMAが考え中..."):
+            client = genai.Client(
+                api_key=st.secrets["GEMINI_API_KEY"]
+            )
+
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=(
+                    SYSTEM_PROMPT
+                    + "\n\n"
+                    + prompt_settings
+                    + "\n\n"
+                    + history
+                )
+            )
+
+            answer = response.text or "回答を取得できませんでした。"
 
     answer = response.text or "回答を取得できませんでした。"
         
