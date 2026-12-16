@@ -1090,10 +1090,8 @@ def send_message(prompt):
 
             answer = response.text or "回答を取得できませんでした。"
 
-    answer = response.text or "回答を取得できませんでした。"
-        
-
         sb.table("gma_chat_history").insert({
+            
             "user_id": user.id,
             "conversation_id": conversation_id,
             "role": "assistant",
