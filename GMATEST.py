@@ -12,7 +12,6 @@ from urllib.parse import quote
 from geopy.geocoders import Nominatim
 from google import genai
 from google.genai import types
-from supabase import create_client
 from cryptography.fernet import Fernet, InvalidToken
 
 
@@ -648,24 +647,12 @@ window.addEventListener("beforeunload", () => {
 # ==================================================
 
 def load_settings():
-
-    metadata = getattr(user, "user_metadata", {}) or {}
-
-    saved_settings = metadata.get("gma_settings", {})
-
     settings = DEFAULT_SETTINGS.copy()
-
-    if isinstance(saved_settings, dict):
-        settings.update(saved_settings)
-
     st.session_state.settings = settings
-
     for key, value in settings.items():
         widget_key = "setting_" + key
-
         if widget_key not in st.session_state:
             st.session_state[widget_key] = value
-
     st.session_state.settings_loaded = True
 
 
@@ -747,7 +734,6 @@ if settings["theme"] == "ライト":
 # ==================================================
 
 def save_settings():
-
     new_settings = {
         "theme": st.session_state.setting_theme,
         "language": st.session_state.setting_language,
@@ -757,25 +743,9 @@ def save_settings():
         "auto_gain_control": st.session_state.setting_auto_gain_control,
         "response_style": st.session_state.setting_response_style
     }
-
-    try:
-
-        result = sb.auth.update_user({
-            "data": {
-                "gma_settings": new_settings
-            }
-        })
-
-        if getattr(result, "user", None):
-            st.session_state.user = result.user
-
-        st.session_state.settings = new_settings
-
-        st.success("設定を保存したよ！")
-        st.rerun()
-
-    except Exception as e:
-        st.error(f"設定保存エラー: {e}")
+    st.session_state.settings = new_settings
+    st.success("設定を保存したよ！")
+    st.rerun()
 
 
 # ==================================================
@@ -858,18 +828,6 @@ def render_settings():
 
     st.divider()
 
-    st.subheader("👤 アカウント情報")
-
-    st.text_input(
-        "メールアドレス",
-        value=user.email or "",
-        disabled=True
-    )
-
-    st.caption("ログイン中のアカウント情報です。")
-
-    st.divider()
-
     if st.button(
         "💾 設定を保存",
         type="primary",
@@ -883,22 +841,7 @@ def render_settings():
 # ==================================================
 
 def create_conversation():
-
-    result = (
-        sb.table("gma_conversations")
-        .insert({
-            "user_id": user.id,
-            "title": "新しい会話"
-        })
-        .select("id")
-        .single()
-        .execute()
-    )
-
-    st.session_state.active_conversation_id = str(
-        result.data["id"]
-    )
-
+    st.session_state.active_conversation_id = "local"
     st.session_state.messages = []
     st.session_state.history_loaded = True
     st.session_state.voice_open = False
@@ -1011,16 +954,8 @@ def search_route(origin, destination):
 # ==================================================
 
 def send_message(prompt):
-
-    conversation_id = st.session_state.active_conversation_id
-
-    if not conversation_id:
-        st.error("先に新しい会話を作成してください。")
-        return
-
-    previous_count = len(
-        st.session_state.messages
-    )
+    if not st.session_state.active_conversation_id:
+        st.session_state.active_conversation_id = "local"
 
     st.session_state.messages.append({
         "role": "user",
@@ -1028,28 +963,6 @@ def send_message(prompt):
     })
 
     try:
-
-        sb.table("gma_chat_history").insert({
-            "user_id": user.id,
-            "conversation_id": conversation_id,
-            "role": "user",
-            "content": prompt
-        }).execute()
-
-        if previous_count == 0:
-
-            title = prompt.replace(
-                "\n", " "
-            )[:30]
-
-            sb.table("gma_conversations").update({
-                "title": title
-            }).eq(
-                "id", conversation_id
-            ).eq(
-                "user_id", user.id
-            ).execute()
-
         history = "\n".join(
             f'{m["role"]}: {m["content"]}'
             for m in st.session_state.messages
@@ -1060,80 +973,53 @@ def send_message(prompt):
             if settings["language"] == "英語"
             else "回答は日本語にしてください。"
         )
-
         style_instructions = {
             "標準": "回答は分かりやすく、適度な詳しさにしてください。",
             "簡潔": "回答は短く、要点を中心にしてください。",
             "詳しい": "回答は詳しく、理由や具体例も含めて説明してください。"
         }
         prompt_settings = (
-                      language_instruction
-            + "\n"
+            language_instruction + "\n"
             + style_instructions[settings["response_style"]]
         )
 
         with st.spinner("GMAが考え中..."):
-            client = genai.Client(
-                api_key=st.secrets["GEMINI_API_KEY"]
+            api_response = requests.post(
+                "https://gma-api-3oq8.onrender.com/v1/chat",
+                headers={"X-GMA-API-Key": st.secrets["GMA_API_KEY"]},
+                json={
+                    "message": (
+                        SYSTEM_PROMPT + "\n\n"
+                        + prompt_settings + "\n\n"
+                        + history
+                    )
+                },
+                timeout=120
             )
-
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=(
-                    SYSTEM_PROMPT
-                    + "\n\n"
-                    + prompt_settings
-                    + "\n\n"
-                    + history
-                )
+            api_response.raise_for_status()
+            answer = api_response.json().get(
+                "reply", "回答を取得できませんでした。"
             )
-
-            answer = response.text or "回答を取得できませんでした。"
-
-        sb.table("gma_chat_history").insert({
-            
-            "user_id": user.id,
-            "conversation_id": conversation_id,
-            "role": "assistant",
-            "content": answer
-        }).execute()
 
         st.session_state.messages.append({
             "role": "assistant",
             "content": answer
         })
-
         st.session_state.last_map = None
         st.session_state.last_route = None
 
         if is_map_request(prompt):
-
             region = st.session_state.search_region
             origin = st.session_state.route_origin
-
             with st.spinner("場所を検索中..."):
-
-                places = search_places(
-                    prompt,
-                    region
-                )
-
+                places = search_places(prompt, region)
             if places:
-
                 st.session_state.last_map = places
-
                 if origin and any(
-                    word in prompt
-                    for word in [
-                        "ルート",
-                        "行き方",
-                        "道順"
-                    ]
+                    word in prompt for word in ["ルート", "行き方", "道順"]
                 ):
-
                     st.session_state.last_route = search_route(
-                        origin,
-                        places[0]["address"]
+                        origin, places[0]["address"]
                     )
 
     except Exception as e:
@@ -1206,50 +1092,8 @@ if st.sidebar.button(
         st.sidebar.error(f"作成エラー: {e}")
 
 
-st.sidebar.divider()
-st.sidebar.subheader("💬 会話一覧")
+st.sidebar.caption("会話履歴は現在のセッション中のみ保持されます。")
 
-try:
-
-    conversations = (
-        sb.table("gma_conversations")
-        .select("id, title, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", desc=True)
-        .execute()
-    ).data
-
-    for conv in conversations:
-
-        conv_id = str(conv["id"])
-
-        if st.sidebar.button(
-            conv["title"],
-            key=f"conversation_{conv_id}",
-            use_container_width=True
-        ):
-
-            st.session_state.active_conversation_id = conv_id
-            st.session_state.messages = []
-            st.session_state.history_loaded = False
-       st.sidebar.divider()
-
-try:
-    sb.auth.sign_out()
-
-finally:
-    clear_auth_cookies()
-
-    st.session_state.user = None
-    st.session_state.messages = []
-    st.session_state.active_conversation_id = None
-    st.session_state.history_loaded = False
-    st.session_state.settings_loaded = False
-    st.session_state.settings_open = False
-
-    st.session_state.pop("sb", None)
-
-    st.rerun()
 
 # ==================================================
 # 設定画面を表示
@@ -1394,45 +1238,9 @@ if conversation_id is None:
         st.markdown("""
         <div class="feature">
             <h3>🕘 最近の会話</h3>
-            <p>過去の会話を確認しよう</p>
+            <p>このセッション中の会話はチャット画面に表示されます。</p>
         </div>
         """, unsafe_allow_html=True)
-
-        try:
-
-            recent = (
-                sb.table("gma_conversations")
-                .select("id, title, created_at")
-                .eq("user_id", user.id)
-                .order("created_at", desc=True)
-                .limit(5)
-                .execute()
-            ).data
-
-            if recent:
-
-                for conv in recent:
-
-                    conv_id = str(conv["id"])
-
-                    if st.button(
-                        "💬 " + conv["title"],
-                        key="home_recent_" + conv_id,
-                        use_container_width=True
-                    ):
-
-                        st.session_state.active_conversation_id = conv_id
-                        st.session_state.messages = []
-                        st.session_state.history_loaded = False
-                        st.session_state.voice_open = False
-
-                        st.rerun()
-
-            else:
-                st.caption("まだ会話はありません。")
-
-        except Exception as e:
-            st.error(f"会話の読み込みエラー: {e}")
 
         st.markdown("""
         <div class="feature">
@@ -1525,26 +1333,7 @@ if conversation_id is None:
 
 else:
 
-    if not st.session_state.history_loaded:
-
-        try:
-
-            result = (
-                sb.table("gma_chat_history")
-                .select("role, content")
-                .eq("user_id", user.id)
-                .eq("conversation_id", conversation_id)
-                .order("created_at")
-                .execute()
-            )
-
-            st.session_state.messages = result.data
-            st.session_state.history_loaded = True
-
-        except Exception as e:
-
-            st.error(f"履歴読み込みエラー: {e}")
-            st.stop()
+    st.session_state.history_loaded = True
 
     st.title("🎮 GMA")
     st.caption("Your Game Creation & Life Partner")
