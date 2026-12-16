@@ -5,7 +5,6 @@ import json
 import base64
 import hashlib
 import streamlit.components.v1 as components
-import extra_streamlit_components as stx
 
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
