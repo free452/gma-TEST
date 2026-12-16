@@ -1071,8 +1071,8 @@ def send_message(prompt):
             + "\n"
             + style_instructions[settings["response_style"]]
         )
-
-      　with st.spinner("GMAが考え中..."):
+　　　　
+　　　　with st.spinner("GMAが考え中..."):
     client = genai.Client(
         api_key=st.secrets["GEMINI_API_KEY"]
     )
